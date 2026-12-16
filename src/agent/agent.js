@@ -18,7 +18,7 @@ function renameOldCommand(text) {
     switch (m[1]) {
         case 'searchForBlock':
         case 'searchForEntity':
-            return args.length ? `!goTo(${args[0]})` : text;
+            return args.length ? `!goTo(${args[0]}, 3${args[1] ? ', ' + Math.min(512, Math.max(10, Number(args[1]))) : ''})` : text;
         case 'goToPlayer':
             return args.length ? `!goTo(${args.slice(0, 2).join(', ')})` : text;
         case 'goToCoordinates':
@@ -297,7 +297,11 @@ export class Agent {
         message = await handleEnglishTranslation(message);
         console.log('received message from', source, ':', message);
 
-        const checkInterrupt = () => this.self_prompter.shouldInterrupt(self_prompt) || this.shut_up;
+        // a newer message from a player ends this loop, so the bot answers it instead of going on
+        const message_number = self_prompt ? (this.player_message_count ?? 0) : (this.player_message_count = (this.player_message_count ?? 0) + 1);
+        const checkInterrupt = () => this.self_prompter.shouldInterrupt(self_prompt) || this.shut_up
+            || (this.player_message_count ?? 0) > (message_number ?? 0);
+        let last_command = null, repeats = 0;
         
         let behavior_log = this.bot.modes.flushBehaviorLog().trim();
         if (behavior_log.length > 0) {
@@ -371,6 +375,15 @@ export class Agent {
                 const command_name = command.commandName;
 
                 console.log('Agent executed:', command_name, 'and got:', execute_res);
+                const this_command = JSON.stringify([command_name, command.args, execute_res]);
+                repeats = this_command === last_command ? repeats + 1 : 0;
+                last_command = this_command;
+                if (repeats >= 2) {
+                    console.warn('Same command and result three times in a row: stopping.');
+                    await this.history.add('system', `You ran ${command_name} three times and got the same result. It will not work this way: try something else or tell the player.`);
+                    this.routeResponse(source, "I can't get that to work, I'm stopping.");
+                    break;
+                }
                 used_command = true;
 
                 if (execute_res)

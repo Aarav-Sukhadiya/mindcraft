@@ -50,7 +50,7 @@ const settings = {
     "max_messages": 30, // max number of messages to keep in context
     "max_memory_chars": 4000, // length the agent is asked to keep its memory summary under. it is cut off at 1.5 times this
     "num_examples": 2, // number of examples to give to the model
-    "max_commands": -1, // max number of commands that can be used in consecutive responses. -1 for no limit
+    "max_commands": 10, // max number of commands that can be used in consecutive responses. -1 for no limit (10 stops small models looping forever)
     "show_command_syntax": "full", // "full", "shortened", or "none"
     "narrate_behavior": true, // chat simple automatic actions ('Picking up item!')
 
