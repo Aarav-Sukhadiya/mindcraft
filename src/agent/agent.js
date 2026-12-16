@@ -8,6 +8,29 @@ import { watchAggro, isHostile } from './library/mobs.js';
 import { installReflexes } from './reflexes.js';
 import { containsLegacyCommand, parseLegacyCommand, parseCommandBlock, formatCommand, commandExists, executeCommand, isAction, blacklistCommands } from './commands/index.js';
 import { ActionManager } from './action_manager.js';
+
+// Andy-4 and other models trained on older Mindcraft still use command names that were since merged into
+// !goTo, !follow and !attack. This rewrites those into the new commands.
+function renameOldCommand(text) {
+    const m = text.match(/^!(\w+)(?:\((.*)\))?$/s);
+    if (!m) return text;
+    const args = m[2] ? m[2].match(/-?\d+(?:\.\d+)?|true|false|"[^"]*"|'[^']*'/g) ?? [] : [];
+    switch (m[1]) {
+        case 'searchForBlock':
+        case 'searchForEntity':
+            return args.length ? `!goTo(${args[0]})` : text;
+        case 'goToPlayer':
+            return args.length ? `!goTo(${args.slice(0, 2).join(', ')})` : text;
+        case 'goToCoordinates':
+            return args.length >= 3 ? `!goTo("${args.slice(0, 3).join(', ')}"${args[3] ? ', ' + args[3] : ''})` : text;
+        case 'followPlayer':
+            return args.length ? `!follow(${args[0]}, -1${args[1] ? ', ' + args[1] : ''})` : text;
+        case 'attackPlayer':
+            return args.length ? `!attack(${args[0]})` : text;
+        default:
+            return text;
+    }
+}
 import { SelfPrompter } from './self_prompter.js';
 import { handleTranslation, handleEnglishTranslation } from '../utils/translator.js';
 import { serverProxy, sendOutputToServer } from './mindserver_proxy.js';
@@ -313,7 +336,17 @@ export class Agent {
                 break; // empty response ends loop
             }
 
-            const command = parseCommandBlock(res);
+            let command = parseCommandBlock(res);
+            if (!command) {
+                // small local models (like Andy-4) were trained on the old !command("arg") form, so accept it too
+                const match = res.match(/!\w+(?:\([^)]*\))?/);
+                const text = match ? renameOldCommand(match[0]) : null;
+                const legacy_name = text ? containsLegacyCommand(text) : null;
+                if (legacy_name && commandExists(legacy_name)) {
+                    const parsed = parseLegacyCommand(text);
+                    command = { ...parsed, start: match.index, end: match.index + match[0].length };
+                }
+            }
 
             if (command) { // ends with a command block
                 res = res.substring(0, command.end); // everything after the command is ignored
